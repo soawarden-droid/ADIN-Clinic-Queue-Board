@@ -1,0 +1,552 @@
+<!DOCTYPE html>
+<html lang="en" dir="ltr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ADIN Clinic Queue Board</title>
+<meta name="description" content="A waiting-room queue board for a small clinic. Add patients, call the next ticket, show estimated waits. Works offline, data stays on this device. English + Dari.">
+<style>
+  :root{
+    --navy:#081426; --navy2:#0d1f3c; --card:#10264a; --card2:#16305e;
+    --blue:#2f7bff; --cyan:#38bdf8; --ink:#eef4ff; --muted:#9db4d8;
+    --green:#22c55e; --amber:#f59e0b; --red:#ef4444; --line:#23406e;
+    --radius:16px;
+  }
+  *{box-sizing:border-box; margin:0; padding:0}
+  html{scroll-behavior:smooth}
+  body{
+    font-family:"Segoe UI",system-ui,-apple-system,Roboto,"Noto Naskh Arabic",Tahoma,sans-serif;
+    background:radial-gradient(1100px 600px at 85% -10%,#1d3f7d 0%,transparent 60%),
+               radial-gradient(900px 500px at -10% 110%,#123a6e 0%,transparent 55%),
+               linear-gradient(160deg,var(--navy) 0%,var(--navy2) 100%);
+    color:var(--ink); min-height:100vh; padding:18px clamp(12px,3vw,36px) 28px;
+  }
+  header{display:flex; align-items:center; gap:14px; flex-wrap:wrap; margin-bottom:18px}
+  .logo{width:46px;height:46px;flex:0 0 auto}
+  .title h1{font-size:clamp(1.25rem,2.6vw,1.8rem); letter-spacing:.4px}
+  .title h1 .adin{color:var(--cyan)}
+  .title p{color:var(--muted); font-size:.9rem; margin-top:2px}
+  .spacer{flex:1}
+  .clock{font-variant-numeric:tabular-nums; color:var(--muted); font-size:1rem; text-align:end}
+  .clock b{color:var(--ink); font-size:1.25rem; display:block}
+  .langtoggle{display:flex; border:1px solid var(--line); border-radius:999px; overflow:hidden}
+  .langtoggle button{background:transparent; color:var(--muted); border:0; padding:8px 16px; cursor:pointer; font-size:.95rem; font-family:inherit}
+  .langtoggle button.active{background:var(--blue); color:#fff; font-weight:600}
+  .iconbtn{background:var(--card); color:var(--ink); border:1px solid var(--line); border-radius:999px; width:40px; height:40px; cursor:pointer; font-size:1.05rem}
+  .iconbtn:hover{border-color:var(--cyan)}
+
+  .stats{display:grid; grid-template-columns:repeat(4,1fr); gap:12px; margin-bottom:16px}
+  .stat{background:linear-gradient(180deg,var(--card2),var(--card)); border:1px solid var(--line); border-radius:var(--radius); padding:14px 16px}
+  .stat .num{font-size:clamp(1.5rem,3.4vw,2.2rem); font-weight:800; font-variant-numeric:tabular-nums}
+  .stat .lbl{color:var(--muted); font-size:.85rem; margin-top:2px}
+  .stat .num.cyan{color:var(--cyan)} .stat .num.green{color:var(--green)} .stat .num.amber{color:var(--amber)}
+
+  .grid{display:grid; grid-template-columns:minmax(320px,5fr) 7fr; gap:16px; align-items:start}
+  .grid>*{min-width:0}
+  body{overflow-x:hidden}
+  .panel{background:linear-gradient(180deg,var(--card2),var(--card)); border:1px solid var(--line); border-radius:var(--radius); padding:20px}
+  .panel h2{font-size:1.05rem; color:var(--muted); text-transform:uppercase; letter-spacing:1.2px; margin-bottom:14px}
+  [dir="rtl"] .panel h2{letter-spacing:0}
+
+  /* Now serving */
+  .nowserving{text-align:center; padding:10px 6px 4px}
+  .nowserving .ticket{font-size:clamp(4.2rem,11vw,7.5rem); font-weight:900; line-height:1; color:#fff;
+    text-shadow:0 0 34px rgba(56,189,248,.45); font-variant-numeric:tabular-nums}
+  .nowserving .ticket small{display:block; font-size:1rem; font-weight:600; color:var(--cyan); letter-spacing:2px; text-transform:uppercase; margin-bottom:6px}
+  [dir="rtl"] .nowserving .ticket small{letter-spacing:0}
+  .nowserving .pname{font-size:clamp(1.6rem,4vw,2.4rem); font-weight:700; margin-top:8px; word-break:break-word}
+  .nowserving .pmeta{color:var(--muted); margin-top:6px; font-size:1rem}
+  .nowserving .empty{color:var(--muted); font-size:1.15rem; padding:34px 0 26px}
+  .badge{display:inline-block; padding:3px 12px; border-radius:999px; font-size:.8rem; font-weight:700; vertical-align:middle}
+  .badge.urgent{background:rgba(239,68,68,.18); color:#fca5a5; border:1px solid rgba(239,68,68,.55)}
+  .badge.normal{background:rgba(56,189,248,.14); color:#7dd3fc; border:1px solid rgba(56,189,248,.45)}
+  .badge.demo{background:rgba(245,158,11,.16); color:#fcd34d; border:1px solid rgba(245,158,11,.5)}
+
+  .actions{display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-top:18px}
+  button{font-family:inherit}
+  .btn{border:0; border-radius:12px; padding:14px 16px; font-size:1rem; font-weight:700; cursor:pointer; transition:transform .06s, filter .15s}
+  .btn:hover{filter:brightness(1.12)} .btn:active{transform:scale(.985)}
+  .btn:disabled{opacity:.38; cursor:not-allowed; filter:none}
+  .btn.callnext{grid-column:1/-1; background:linear-gradient(90deg,var(--blue),#1d9bf0); color:#fff; font-size:1.3rem; padding:18px}
+  .btn.done{background:rgba(34,197,94,.16); color:#86efac; border:1px solid rgba(34,197,94,.5)}
+  .btn.noshow{background:rgba(239,68,68,.12); color:#fca5a5; border:1px solid rgba(239,68,68,.45)}
+  .nextup{margin-top:14px; text-align:center; color:var(--muted); font-size:.98rem}
+  .nextup b{color:var(--ink)}
+
+  /* Form */
+  form.add{display:grid; grid-template-columns:1fr 1fr; gap:10px}
+  form.add .full{grid-column:1/-1}
+  label{font-size:.85rem; color:var(--muted); display:block; margin-bottom:5px}
+  input,select{width:100%; background:#0a1c38; color:var(--ink); border:1px solid var(--line); border-radius:10px; padding:12px; font-size:1rem; font-family:inherit}
+  input:focus,select:focus{outline:2px solid var(--blue); border-color:var(--blue)}
+  .prio{display:grid; grid-template-columns:1fr 1fr; gap:10px}
+  .prio button{background:#0a1c38; color:var(--muted); border:1px solid var(--line); border-radius:10px; padding:12px; font-size:1rem; font-weight:600; cursor:pointer}
+  .prio button.sel-normal{border-color:var(--cyan); color:#7dd3fc; background:rgba(56,189,248,.12)}
+  .prio button.sel-urgent{border-color:var(--red); color:#fca5a5; background:rgba(239,68,68,.14)}
+  .btn.add{background:linear-gradient(90deg,#0ea5e9,var(--blue)); color:#fff; grid-column:1/-1}
+
+  /* Waiting list */
+  .waitlist{list-style:none; display:flex; flex-direction:column; gap:10px; margin-top:4px}
+  .waitlist li{display:flex; align-items:center; gap:14px; background:#0a1c38; border:1px solid var(--line); border-radius:12px; padding:12px 14px}
+  .waitlist li.urgent{border-color:rgba(239,68,68,.55)}
+  .pos{width:38px;height:38px;flex:0 0 auto; border-radius:50%; background:var(--card2); border:1px solid var(--line);
+    display:flex; align-items:center; justify-content:center; font-weight:800; font-variant-numeric:tabular-nums}
+  li.urgent .pos{background:rgba(239,68,68,.2); border-color:rgba(239,68,68,.6); color:#fecaca}
+  .who{flex:1; min-width:0}
+  .who .nm{font-weight:700; font-size:1.05rem; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+  .who .mt{color:var(--muted); font-size:.88rem; margin-top:2px}
+  .eta{text-align:end; flex:0 0 auto}
+  .eta .big{font-weight:800; font-size:1.1rem; font-variant-numeric:tabular-nums}
+  .eta .small{color:var(--muted); font-size:.78rem}
+  .rowbtns{display:flex; gap:6px; flex:0 0 auto}
+  .rowbtns button{background:transparent; border:1px solid var(--line); color:var(--muted); border-radius:8px; width:34px; height:34px; cursor:pointer; font-size:.95rem}
+  .rowbtns button:hover{color:var(--ink); border-color:var(--cyan)}
+  .empty-list{color:var(--muted); text-align:center; padding:26px 0; font-size:1rem}
+
+  .settings{display:flex; flex-wrap:wrap; gap:10px 18px; align-items:end; margin-top:16px; padding-top:16px; border-top:1px solid var(--line)}
+  .settings .field{min-width:170px}
+  .settings input{padding:9px 12px}
+  .btn.ghost{background:transparent; color:var(--muted); border:1px solid var(--line); font-weight:600; padding:10px 16px}
+  .btn.ghost:hover{color:var(--ink); border-color:var(--cyan)}
+  .privacy{color:var(--muted); font-size:.88rem; margin-top:14px; display:flex; gap:8px; align-items:flex-start}
+  footer{margin-top:22px; text-align:center; color:var(--muted); font-size:.9rem}
+  footer a{color:var(--cyan); text-decoration:none}
+  footer a:hover{text-decoration:underline}
+  .toast{position:fixed; inset-inline:0; bottom:22px; display:flex; justify-content:center; pointer-events:none; opacity:0; transition:opacity .25s; z-index:50}
+  .toast.show{opacity:1}
+  .toast span{background:#0b2a52; border:1px solid var(--cyan); color:var(--ink); padding:12px 22px; border-radius:999px; font-weight:600; box-shadow:0 10px 34px rgba(0,0,0,.45)}
+  #testresults{white-space:pre-wrap; font-family:ui-monospace,Consolas,monospace; background:#04101f; border:1px solid var(--line); border-radius:12px; padding:16px; margin-top:16px; display:none}
+
+  @media (max-width:900px){
+    .grid{grid-template-columns:1fr}
+    .stats{grid-template-columns:repeat(2,1fr)}
+    form.add{grid-template-columns:1fr}
+    .clock{display:none}
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <!-- Geometric ADIN-style mark, drawn in code -->
+  <svg class="logo" viewBox="0 0 64 64" aria-hidden="true">
+    <polygon points="32,4 58,52 44,52 32,28 20,52 6,52" fill="#2f7bff"/>
+    <polygon points="32,4 58,52 44,52 32,28" fill="#38bdf8"/>
+    <polygon points="24,44 40,44 44,52 20,52" fill="#0ea5e9"/>
+  </svg>
+  <div class="title">
+    <h1><span class="adin">ADIN</span> <span data-i18n="title">Clinic Queue Board</span></h1>
+    <p data-i18n="subtitle">Waiting-room board for a small clinic — works offline</p>
+  </div>
+  <div class="spacer"></div>
+  <div class="clock"><b id="clockTime">--:--</b><span id="clockDate"></span></div>
+  <div class="langtoggle" role="group" aria-label="Language">
+    <button id="langEn" class="active" type="button">English</button>
+    <button id="langFa" type="button">دری</button>
+  </div>
+  <button class="iconbtn" id="fsBtn" type="button" title="Fullscreen">⛶</button>
+</header>
+
+<section class="stats" aria-label="Day statistics">
+  <div class="stat"><div class="num cyan" id="statWaiting">0</div><div class="lbl" data-i18n="statWaiting">Waiting now</div></div>
+  <div class="stat"><div class="num green" id="statSeen">0</div><div class="lbl" data-i18n="statSeen">Seen today</div></div>
+  <div class="stat"><div class="num amber" id="statNoShow">0</div><div class="lbl" data-i18n="statNoShow">No-shows</div></div>
+  <div class="stat"><div class="num" id="statAvgWait">—</div><div class="lbl" data-i18n="statAvgWait">Average wait</div></div>
+</section>
+
+<div class="grid">
+  <!-- Now serving -->
+  <section class="panel" aria-label="Now serving">
+    <h2 data-i18n="nowServing">Now serving</h2>
+    <div class="nowserving" id="nowServing"></div>
+    <div class="actions">
+      <button class="btn callnext" id="callNextBtn" type="button">📣 <span data-i18n="callNext">Call next patient</span></button>
+      <button class="btn done" id="doneBtn" type="button">✓ <span data-i18n="done">Done</span></button>
+      <button class="btn noshow" id="noShowBtn" type="button">✕ <span data-i18n="noShow">No-show</span></button>
+    </div>
+    <p class="nextup" id="nextUp"></p>
+  </section>
+
+  <div>
+    <!-- Add patient -->
+    <section class="panel" aria-label="Add patient" style="margin-bottom:16px">
+      <h2 data-i18n="addPatient">Add patient</h2>
+      <form class="add" id="addForm">
+        <div class="full">
+          <label for="pName" data-i18n="patientName">Patient name</label>
+          <input id="pName" type="text" autocomplete="off" maxlength="60" required>
+        </div>
+        <div>
+          <label for="pReason" data-i18n="reason">Reason / visit type</label>
+          <select id="pReason"></select>
+        </div>
+        <div>
+          <label data-i18n="priority">Priority</label>
+          <div class="prio">
+            <button type="button" id="prioNormal" class="sel-normal" data-i18n="normal">Normal</button>
+            <button type="button" id="prioUrgent" data-i18n="urgent">Urgent</button>
+          </div>
+        </div>
+        <button class="btn add" type="submit">＋ <span data-i18n="addToQueue">Add to queue</span> · <span id="nextTicketLbl"></span></button>
+      </form>
+    </section>
+
+    <!-- Waiting list -->
+    <section class="panel" aria-label="Waiting list">
+      <h2 data-i18n="waitingList">Waiting list</h2>
+      <ul class="waitlist" id="waitList"></ul>
+      <div class="settings">
+        <div class="field">
+          <label for="avgConsult" data-i18n="avgConsult">Average consult time (minutes)</label>
+          <input id="avgConsult" type="number" min="1" max="120" step="1">
+        </div>
+        <button class="btn ghost" id="demoBtn" type="button" data-i18n="loadDemo">Load demo data</button>
+        <button class="btn ghost" id="clearBtn" type="button" data-i18n="clearDay">Clear day</button>
+      </div>
+      <p class="privacy">🔒 <span data-i18n="privacy">Privacy: patient data is stored only in this browser on this device (localStorage). Nothing is sent anywhere. Clear the day to erase it.</span></p>
+    </section>
+  </div>
+</div>
+
+<pre id="testresults"></pre>
+
+<footer>Built by ADIN — <a href="https://adin-company.netlify.app" target="_blank" rel="noopener">adin-company.netlify.app</a></footer>
+<div class="toast" id="toast"><span></span></div>
+
+<script>
+"use strict";
+/* ADIN Clinic Queue Board — single-file, offline, localStorage only. */
+
+const STORE_KEY = "adin-clinic-queue-v1";
+
+const I18N = {
+  en: {
+    title:"Clinic Queue Board",
+    subtitle:"Waiting-room board for a small clinic — works offline",
+    statWaiting:"Waiting now", statSeen:"Seen today", statNoShow:"No-shows", statAvgWait:"Average wait",
+    nowServing:"Now serving", callNext:"Call next patient", done:"Done", noShow:"No-show",
+    addPatient:"Add patient", patientName:"Patient name", reason:"Reason / visit type", priority:"Priority",
+    normal:"Normal", urgent:"Urgent", addToQueue:"Add to queue", waitingList:"Waiting list",
+    avgConsult:"Average consult time (minutes)", loadDemo:"Load demo data", clearDay:"Clear day",
+    privacy:"Privacy: patient data is stored only in this browser on this device (localStorage). Nothing is sent anywhere. Clear the day to erase it.",
+    ticket:"Ticket", nobodyServing:"Nobody is being seen right now.",
+    nobodyWaiting:"Nobody is waiting. The queue is empty 🎉",
+    nextUp:"Next up", estWait:"est. wait", min:"min", waited:"waited",
+    demo:"DEMO", addedToast:(t)=>`Ticket ${t} added`, calledToast:(t,n)=>`Now serving ticket ${t} — ${n}`,
+    confirmDemo:"Replace the current list with demo patients?", confirmClear:"Clear today's whole queue and stats?",
+    reasons:{checkup:"General checkup", dental:"Dental", followup:"Follow-up", vaccination:"Vaccination", lab:"Lab results", other:"Other"}
+  },
+  fa: {
+    title:"تابلوی نوبت کلینیک",
+    subtitle:"تابلوی اتاق انتظار برای کلینیک کوچک — بدون اینترنت کار می‌کند",
+    statWaiting:"در انتظار", statSeen:"دیده‌شده امروز", statNoShow:"حاضر نشده", statAvgWait:"میانگین انتظار",
+    nowServing:"نوبت فعلی", callNext:"صدا زدن مریض بعدی", done:"تمام شد", noShow:"حاضر نشد",
+    addPatient:"افزودن مریض", patientName:"نام مریض", reason:"دلیل مراجعه", priority:"اولویت",
+    normal:"عادی", urgent:"عاجل", addToQueue:"افزودن به صف", waitingList:"لیست انتظار",
+    avgConsult:"میانگین وقت معاینه (دقیقه)", loadDemo:"بارگذاری معلومات نمایشی", clearDay:"پاک کردن روز",
+    privacy:"حریم خصوصی: معلومات مریض فقط در همین مرورگر و همین دستگاه ذخیره می‌شود. هیچ چیزی به جایی فرستاده نمی‌شود. برای پاک کردن، روز را پاک کنید.",
+    ticket:"شماره نوبت", nobodyServing:"فعلاً کسی در حال معاینه نیست.",
+    nobodyWaiting:"کسی در انتظار نیست. صف خالی است 🎉",
+    nextUp:"نفر بعدی", estWait:"انتظار تقریبی", min:"دقیقه", waited:"انتظار کشید",
+    demo:"نمایشی", addedToast:(t)=>`نوبت ${t} افزوده شد`, calledToast:(t,n)=>`نوبت فعلی ${t} — ${n}`,
+    confirmDemo:"لیست فعلی با مریض‌های نمایشی جایگزین شود؟", confirmClear:"تمام صف و آمار امروز پاک شود؟",
+    reasons:{checkup:"معاینه عمومی", dental:"دندان", followup:"پیگیری", vaccination:"واکسین", lab:"نتیجه لابراتوار", other:"دیگر"}
+  }
+};
+
+/* ---------- Pure queue logic (unit-tested via ?test=1) ---------- */
+function sortWaiting(patients){
+  // Urgent first (oldest urgent first), then normal (oldest first).
+  // The patient currently being seen is never interrupted: urgent
+  // patients jump to the front of the *waiting* list only.
+  return patients
+    .filter(p => p.status === "waiting")
+    .slice()
+    .sort((a,b) => (a.priority === b.priority)
+      ? a.addedAt - b.addedAt
+      : (a.priority === "urgent" ? -1 : 1));
+}
+function estimateWaitMin(position, someoneServing, avgConsultMin){
+  // position is 1-based. If someone is in the room now, the first
+  // waiting patient waits about one consult; each person behind
+  // adds one more. With an empty room the first waits ~0.
+  const ahead = (position - 1) + (someoneServing ? 1 : 0);
+  return ahead * avgConsultMin;
+}
+function computeStats(patients){
+  const seen = patients.filter(p => p.status === "done").length;
+  const noShows = patients.filter(p => p.status === "noshow").length;
+  const waiting = patients.filter(p => p.status === "waiting").length;
+  const waits = patients
+    .filter(p => p.calledAt && p.addedAt)
+    .map(p => (p.calledAt - p.addedAt) / 60000);
+  const avgWaitMin = waits.length ? waits.reduce((a,b)=>a+b,0) / waits.length : null;
+  return { seen, noShows, waiting, avgWaitMin };
+}
+
+/* ---------- State ---------- */
+function todayStr(d = new Date()){ return d.toISOString().slice(0,10); }
+function freshState(lang = "en", avgConsultMin = 10){
+  return { date: todayStr(), lang, avgConsultMin, nextTicket: 1, patients: [] };
+}
+let state = load();
+function load(){
+  try{
+    const raw = localStorage.getItem(STORE_KEY);
+    if(!raw) return freshState();
+    const s = JSON.parse(raw);
+    if(s.date !== todayStr()) return freshState(s.lang || "en", s.avgConsultMin || 10); // new day, fresh queue
+    return Object.assign(freshState(), s);
+  }catch(e){ return freshState(); }
+}
+function save(){ try{ localStorage.setItem(STORE_KEY, JSON.stringify(state)); }catch(e){} }
+
+let selectedPriority = "normal";
+const $ = id => document.getElementById(id);
+const t = () => I18N[state.lang];
+const serving = () => state.patients.find(p => p.status === "serving") || null;
+const esc = s => String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const fmtTicket = n => "A-" + String(n).padStart(3,"0");
+const fmtMin = m => m == null ? "—" : `${Math.round(m)} ${t().min}`;
+
+/* ---------- Actions ---------- */
+function addPatient(name, reason, priority, opts = {}){
+  const p = {
+    id: Date.now() + "-" + Math.random().toString(36).slice(2,7),
+    ticket: state.nextTicket++,
+    name: name.trim(), reason, priority,
+    status: "waiting",
+    addedAt: opts.addedAt ?? Date.now(),
+    calledAt: null, finishedAt: null,
+    demo: !!opts.demo
+  };
+  state.patients.push(p); save(); render();
+  return p;
+}
+function callNext(){
+  const cur = serving();
+  if(cur){ cur.status = "done"; cur.finishedAt = Date.now(); }
+  const next = sortWaiting(state.patients)[0];
+  if(next){ next.status = "serving"; next.calledAt = Date.now(); }
+  save(); render();
+  return next || null;
+}
+function finishCurrent(status){ // "done" | "noshow"
+  const cur = serving();
+  if(!cur) return null;
+  cur.status = status; cur.finishedAt = Date.now();
+  save(); render();
+  return cur;
+}
+function removePatient(id){
+  state.patients = state.patients.filter(p => p.id !== id);
+  save(); render();
+}
+function loadDemo(){
+  const now = Date.now(), M = 60000;
+  state = freshState(state.lang, state.avgConsultMin);
+  const demo = [
+    // name, reason, priority, addedMinutesAgo, status, calledMinutesAgo
+    ["Demo: Fatima Ahmadi",  "checkup",     "normal", 95, "done",    78],
+    ["Demo: Mohammad Rahimi","dental",      "normal", 80, "done",    64],
+    ["Demo: Zahra Karimi",   "followup",    "normal", 66, "done",    50],
+    ["Demo: Ahmad Nazari",   "checkup",     "normal", 52, "noshow",  38],
+    ["Demo: Maryam Sadat",   "vaccination", "normal", 34, "serving",  6],
+    ["Demo: Abdul Rahman",   "checkup",     "urgent", 12, "waiting", null],
+    ["Demo: Laila Hosseini", "lab",         "normal", 26, "waiting", null],
+    ["Demo: Omar Farouk",    "dental",      "normal", 19, "waiting", null],
+    ["Demo: Sara Mohammadi", "followup",    "normal",  9, "waiting", null],
+    ["Demo: Yusuf Akbari",   "checkup",     "normal",  3, "waiting", null]
+  ];
+  for(const [name, reason, priority, ago, status, calledAgo] of demo){
+    const p = addPatient(name, reason, priority, { addedAt: now - ago*M, demo: true });
+    p.status = status;
+    if(calledAgo != null) p.calledAt = now - calledAgo*M;
+    if(status === "done" || status === "noshow") p.finishedAt = now - Math.max(0, calledAgo - 12)*M;
+  }
+  save(); render();
+}
+
+/* ---------- Rendering ---------- */
+function applyLang(){
+  document.documentElement.lang = state.lang === "fa" ? "fa" : "en";
+  document.documentElement.dir  = state.lang === "fa" ? "rtl" : "ltr";
+  document.querySelectorAll("[data-i18n]").forEach(el => {
+    const v = t()[el.dataset.i18n];
+    if(typeof v === "string") el.textContent = v;
+  });
+  $("langEn").classList.toggle("active", state.lang === "en");
+  $("langFa").classList.toggle("active", state.lang === "fa");
+  const sel = $("pReason"), keep = sel.value;
+  sel.innerHTML = Object.entries(t().reasons)
+    .map(([k,v]) => `<option value="${k}">${esc(v)}</option>`).join("");
+  if(keep) sel.value = keep;
+  $("pName").placeholder = state.lang === "fa" ? "مثلاً: احمد محمدی" : "e.g. Ahmad Mohammadi";
+}
+function render(){
+  applyLang();
+  const stats = computeStats(state.patients);
+  $("statWaiting").textContent = stats.waiting;
+  $("statSeen").textContent = stats.seen;
+  $("statNoShow").textContent = stats.noShows;
+  $("statAvgWait").textContent = fmtMin(stats.avgWaitMin);
+  $("nextTicketLbl").textContent = `${t().ticket} ${fmtTicket(state.nextTicket)}`;
+  $("avgConsult").value = state.avgConsultMin;
+
+  const cur = serving(), queue = sortWaiting(state.patients);
+  $("nowServing").innerHTML = cur ? `
+    <div class="ticket"><small>${esc(t().ticket)}</small>${fmtTicket(cur.ticket)}</div>
+    <div class="pname">${esc(cur.name)}</div>
+    <div class="pmeta">${esc(t().reasons[cur.reason] || cur.reason)}
+      <span class="badge ${cur.priority}">${esc(t()[cur.priority])}</span>
+      ${cur.demo ? `<span class="badge demo">${esc(t().demo)}</span>` : ""}
+      · ${esc(t().waited)} ${fmtMin((cur.calledAt - cur.addedAt)/60000)}
+    </div>`
+    : `<div class="empty">${esc(t().nobodyServing)}</div>`;
+
+  $("callNextBtn").disabled = queue.length === 0;
+  $("doneBtn").disabled = !cur;
+  $("noShowBtn").disabled = !cur;
+  $("nextUp").innerHTML = queue.length
+    ? `${esc(t().nextUp)}: <b>${fmtTicket(queue[0].ticket)} — ${esc(queue[0].name)}</b>`
+    : "";
+
+  $("waitList").innerHTML = queue.length ? queue.map((p,i) => `
+    <li class="${p.priority}">
+      <div class="pos">${i+1}</div>
+      <div class="who">
+        <div class="nm">${esc(p.name)} ${p.demo ? `<span class="badge demo">${esc(t().demo)}</span>` : ""}</div>
+        <div class="mt">${fmtTicket(p.ticket)} · ${esc(t().reasons[p.reason] || p.reason)}
+          <span class="badge ${p.priority}">${esc(t()[p.priority])}</span></div>
+      </div>
+      <div class="eta">
+        <div class="big">~${fmtMin(estimateWaitMin(i+1, !!cur, state.avgConsultMin))}</div>
+        <div class="small">${esc(t().estWait)}</div>
+      </div>
+      <div class="rowbtns">
+        <button type="button" data-remove="${p.id}" title="Remove" aria-label="Remove">✕</button>
+      </div>
+    </li>`).join("")
+    : `<li class="empty-list" style="border:0;background:transparent">${esc(t().nobodyWaiting)}</li>`;
+
+  document.querySelectorAll("[data-remove]").forEach(b =>
+    b.addEventListener("click", () => removePatient(b.dataset.remove)));
+}
+
+let toastTimer;
+function toast(msg){
+  const el = $("toast"); el.querySelector("span").textContent = msg;
+  el.classList.add("show");
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => el.classList.remove("show"), 2600);
+}
+
+/* ---------- Wiring ---------- */
+function setPriority(p){
+  selectedPriority = p;
+  $("prioNormal").className = p === "normal" ? "sel-normal" : "";
+  $("prioUrgent").className = p === "urgent" ? "sel-urgent" : "";
+}
+$("prioNormal").addEventListener("click", () => setPriority("normal"));
+$("prioUrgent").addEventListener("click", () => setPriority("urgent"));
+$("addForm").addEventListener("submit", e => {
+  e.preventDefault();
+  const name = $("pName").value.trim();
+  if(!name) return;
+  const p = addPatient(name, $("pReason").value, selectedPriority);
+  toast(t().addedToast(fmtTicket(p.ticket)));
+  $("pName").value = ""; setPriority("normal"); $("pName").focus();
+});
+$("callNextBtn").addEventListener("click", () => {
+  const next = callNext();
+  if(next) toast(t().calledToast(fmtTicket(next.ticket), next.name));
+});
+$("doneBtn").addEventListener("click", () => finishCurrent("done"));
+$("noShowBtn").addEventListener("click", () => finishCurrent("noshow"));
+$("avgConsult").addEventListener("change", e => {
+  const v = Math.min(120, Math.max(1, parseInt(e.target.value, 10) || 10));
+  state.avgConsultMin = v; save(); render();
+});
+$("demoBtn").addEventListener("click", () => {
+  if(state.patients.length && !confirm(t().confirmDemo)) return;
+  loadDemo();
+});
+$("clearBtn").addEventListener("click", () => {
+  if(state.patients.length && !confirm(t().confirmClear)) return;
+  state = freshState(state.lang, state.avgConsultMin); save(); render();
+});
+$("langEn").addEventListener("click", () => { state.lang = "en"; save(); render(); });
+$("langFa").addEventListener("click", () => { state.lang = "fa"; save(); render(); });
+$("fsBtn").addEventListener("click", () => {
+  if(document.fullscreenElement) document.exitFullscreen();
+  else document.documentElement.requestFullscreen().catch(()=>{});
+});
+function tickClock(){
+  const d = new Date();
+  $("clockTime").textContent = d.toLocaleTimeString(state.lang === "fa" ? "fa-AF" : "en-GB",
+    { hour:"2-digit", minute:"2-digit" });
+  $("clockDate").textContent = d.toLocaleDateString(state.lang === "fa" ? "fa-AF" : "en-GB",
+    { weekday:"short", day:"numeric", month:"short", year:"numeric" });
+}
+setInterval(tickClock, 15000);
+
+/* ---------- Boot / demo / self-test ---------- */
+const params = new URLSearchParams(location.search);
+if(params.has("demo")) loadDemo();          // screenshot / first-look mode
+render(); tickClock();
+
+if(params.has("test")){
+  const out = []; let pass = 0, fail = 0;
+  const check = (name, cond) => { cond ? pass++ : fail++; out.push(`${cond ? "PASS" : "FAIL"}  ${name}`); };
+  const M = 60000, now = Date.now();
+  const mk = (name, priority, agoMin, status="waiting") =>
+    ({ id:name, ticket:0, name, reason:"checkup", priority, status, addedAt: now - agoMin*M, calledAt:null, finishedAt:null });
+
+  // Ordering: urgent jumps ahead of earlier normals; FIFO inside each class
+  const q = sortWaiting([mk("n1","normal",30), mk("n2","normal",20), mk("u1","urgent",5), mk("u2","urgent",2), mk("done1","urgent",40,"done")]);
+  check("urgent ordering u1,u2,n1,n2", q.map(p=>p.name).join(",") === "u1,u2,n1,n2");
+  check("done patient excluded from queue", !q.some(p=>p.name==="done1"));
+
+  // Wait-estimate math
+  check("est: 1st, room busy, 10min -> 10", estimateWaitMin(1, true, 10) === 10);
+  check("est: 3rd, room busy, 10min -> 30", estimateWaitMin(3, true, 10) === 30);
+  check("est: 1st, room empty, 10min -> 0", estimateWaitMin(1, false, 10) === 0);
+  check("est: 2nd, room empty, 15min -> 15", estimateWaitMin(2, false, 15) === 15);
+
+  // Stats math
+  const s = computeStats([
+    {...mk("a","normal",60,"done"), calledAt: now-40*M},
+    {...mk("b","normal",50,"done"), calledAt: now-20*M},
+    mk("c","normal",10,"noshow"), mk("d","normal",5)
+  ]);
+  check("stats seen=2 noshow=1 waiting=1", s.seen===2 && s.noShows===1 && s.waiting===1);
+  check("stats avg wait = 25min", Math.abs(s.avgWaitMin - 25) < 0.01);
+  check("stats avg wait null when nobody called", computeStats([mk("x","normal",5)]).avgWaitMin === null);
+
+  // Full flow on a scratch state: add -> call -> urgent jump -> done -> no-show
+  const keep = state; state = freshState("en", 10);
+  const p1 = addPatient("Test One", "checkup", "normal");
+  const p2 = addPatient("Test Two", "dental", "normal");
+  check("tickets auto-increment A-001, A-002", fmtTicket(p1.ticket)==="A-001" && fmtTicket(p2.ticket)==="A-002");
+  const first = callNext();
+  check("call next serves first patient", first && first.name === "Test One" && serving().name === "Test One");
+  const p3 = addPatient("Test Urgent", "checkup", "urgent");
+  check("urgent is next up, current not interrupted",
+    sortWaiting(state.patients)[0].name === "Test Urgent" && serving().name === "Test One");
+  const second = callNext();
+  check("call next finishes current, serves urgent", second.name === "Test Urgent" &&
+    state.patients.find(p=>p.name==="Test One").status === "done");
+  finishCurrent("noshow");
+  check("no-show recorded, room empty", serving() === null &&
+    state.patients.find(p=>p.name==="Test Urgent").status === "noshow");
+  const third = callNext();
+  check("last normal patient called", third && third.name === "Test Two");
+  check("call next on empty queue returns null", callNext() === null || serving() === null);
+  state = keep; save(); render();
+
+  out.push(`\n${pass} passed, ${fail} failed`);
+  const el = $("testresults"); el.style.display = "block"; el.textContent = out.join("\n");
+  document.title = `TESTS ${pass}/${pass+fail} PASS`;
+}
+</script>
+</body>
+</html>
